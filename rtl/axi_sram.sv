@@ -84,6 +84,8 @@ module axi_sram #(
     logic [ADDR_W-1:0]  w_addr;
     logic [7:0]         w_len;
     logic [7:0]         w_cnt;
+    logic               w_err;        // WLAST disagreed with AWLEN on this burst
+    wire                w_last_beat = (w_cnt == w_len);
 
     always_ff @(posedge clk) begin
         if (srst) begin
@@ -92,6 +94,7 @@ module axi_sram #(
             w_addr  <= '0;
             w_len   <= '0;
             w_cnt   <= '0;
+            w_err   <= 1'b0;
         end else begin
             case (w_state)
                 W_IDLE: begin
@@ -100,6 +103,7 @@ module axi_sram #(
                         w_addr  <= awaddr;
                         w_len   <= awlen;
                         w_cnt   <= '0;
+                        w_err   <= 1'b0;
                         w_state <= W_DATA;
                     end
                 end
@@ -113,7 +117,11 @@ module axi_sram #(
                         end
                         w_addr <= w_addr + (1 << ADDR_LSB);
                         w_cnt  <= w_cnt + 1;
-                        if (wlast) begin
+                        // The burst ends on the AWLEN-th beat, not on WLAST.  A WLAST
+                        // that is early or missing is flagged and answered with SLVERR.
+                        if (wlast != w_last_beat)
+                            w_err <= 1'b1;
+                        if (w_last_beat) begin
                             w_state <= W_RESP;
                         end
                     end
@@ -132,7 +140,7 @@ module axi_sram #(
     assign wready  = (w_state == W_DATA);
     assign bvalid  = (w_state == W_RESP);
     assign bid     = w_id;
-    assign bresp   = 2'b00; // OKAY
+    assign bresp   = w_err ? 2'b10 : 2'b00; // SLVERR if WLAST disagreed with AWLEN
 
     // -------------------------------------------------------------------------
     // Read FSM

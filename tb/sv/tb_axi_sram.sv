@@ -58,33 +58,29 @@ module tb_axi_sram;
         end
     endtask
 
+    // Masters drive just after a clock edge and hold VALID until READY is seen at an edge.
     task axi_write(input logic [31:0] addr, input logic [31:0] data, input logic [3:0] strb_val);
-        @(posedge clk);
+        @(posedge clk); #1;
         awvalid = 1; awaddr = addr; awid = 0; awlen = 0; awsize = 2; awburst = 1;
-        @(posedge clk);
-        while (!awready) @(posedge clk);
-        awvalid = 0;
+        do @(posedge clk); while (!awready);
+        #1 awvalid = 0;
         wvalid = 1; wdata = data; wstrb = strb_val; wlast = 1;
-        @(posedge clk);
-        while (!wready) @(posedge clk);
-        wvalid = 0; wlast = 0;
+        do @(posedge clk); while (!wready);
+        #1 wvalid = 0; wlast = 0;
         bready = 1;
-        @(posedge clk);
-        while (!bvalid) @(posedge clk);
-        bready = 0;
+        do @(posedge clk); while (!bvalid);
+        #1 bready = 0;
     endtask
 
     task axi_read(input logic [31:0] addr, output logic [31:0] data);
-        @(posedge clk);
+        @(posedge clk); #1;
         arvalid = 1; araddr = addr; arid = 0; arlen = 0; arsize = 2; arburst = 1;
-        @(posedge clk);
-        while (!arready) @(posedge clk);
-        arvalid = 0;
+        do @(posedge clk); while (!arready);
+        #1 arvalid = 0;
         rready = 1;
-        @(posedge clk);
-        while (!rvalid) @(posedge clk);
+        do @(posedge clk); while (!rvalid);
         data = rdata;
-        rready = 0;
+        #1 rready = 0;
     endtask
 
     logic [31:0] rd;

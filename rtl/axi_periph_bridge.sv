@@ -3,7 +3,8 @@
 // MIT License
 //
 // Bridges AXI4 slave port to a simple valid/ready register interface
-// for GPIO, UART, and Timer peripherals. Single-beat only (no bursts).
+// for GPIO, UART, and Timer peripherals. Single-beat only: a burst (AxLEN != 0)
+// is answered with SLVERR on every beat (data is swallowed, no register access).
 
 module axi_periph_bridge #(
     parameter ADDR_W = 32,
@@ -69,24 +70,35 @@ module axi_periph_bridge #(
     wr_state_t       wr_state;
     logic [ID_W-1:0] wr_id;
     logic [ADDR_W-1:0] wr_addr;
+    logic [7:0]        wr_len, wr_cnt;
+    logic              wr_burst;          // AWLEN != 0: rejected with SLVERR
+    wire               wr_last = (wr_cnt == wr_len);
 
     always_ff @(posedge clk) begin
         if (srst) begin
             wr_state <= WR_IDLE;
             wr_id    <= '0;
             wr_addr  <= '0;
+            wr_len   <= '0;
+            wr_cnt   <= '0;
+            wr_burst <= 1'b0;
         end else begin
             case (wr_state)
                 WR_IDLE: begin
                     if (awvalid && awready) begin
                         wr_id    <= awid;
                         wr_addr  <= awaddr;
+                        wr_len   <= awlen;
+                        wr_cnt   <= '0;
+                        wr_burst <= (awlen != 8'd0);
                         wr_state <= WR_DATA;
                     end
                 end
                 WR_DATA: begin
                     if (wvalid && wready) begin
-                        wr_state <= WR_RESP;
+                        wr_cnt <= wr_cnt + 8'd1;
+                        if (wr_last)
+                            wr_state <= WR_RESP;
                     end
                 end
                 WR_RESP: begin
@@ -102,8 +114,8 @@ module axi_periph_bridge #(
     assign wready      = (wr_state == WR_DATA);
     assign bvalid      = (wr_state == WR_RESP);
     assign bid         = wr_id;
-    assign bresp       = 2'b00;
-    assign periph_wr_en = (wr_state == WR_DATA) && wvalid;
+    assign bresp       = wr_burst ? 2'b10 : 2'b00;   // SLVERR for a rejected burst
+    assign periph_wr_en = (wr_state == WR_DATA) && wvalid && !wr_burst;
     assign periph_wdata = wdata;
     assign periph_wstrb = wstrb;
 
@@ -119,9 +131,15 @@ module axi_periph_bridge #(
     logic [ID_W-1:0] rd_id;
     logic [ADDR_W-1:0] rd_addr;
     logic [DATA_W-1:0] rd_data_r;
+    logic [7:0]        rd_len, rd_cnt;
+    logic              rd_burst;          // ARLEN != 0: rejected with SLVERR
+    wire               rd_last = (rd_cnt == rd_len);
 
     always_ff @(posedge clk) begin
         if (srst) begin
+            rd_len    <= '0;
+            rd_cnt    <= '0;
+            rd_burst  <= 1'b0;
             rd_state  <= RD_IDLE;
             rd_id     <= '0;
             rd_addr   <= '0;
@@ -133,12 +151,17 @@ module axi_periph_bridge #(
                         rd_id     <= arid;
                         rd_addr   <= araddr;
                         rd_data_r <= periph_rdata;
+                        rd_len    <= arlen;
+                        rd_cnt    <= '0;
+                        rd_burst  <= (arlen != 8'd0);
                         rd_state  <= RD_DATA;
                     end
                 end
                 RD_DATA: begin
                     if (rvalid && rready) begin
-                        rd_state <= RD_IDLE;
+                        rd_cnt <= rd_cnt + 8'd1;
+                        if (rd_last)
+                            rd_state <= RD_IDLE;
                     end
                 end
             endcase
@@ -149,9 +172,9 @@ module axi_periph_bridge #(
     assign rvalid      = (rd_state == RD_DATA);
     assign rdata       = rd_data_r;
     assign rid         = rd_id;
-    assign rresp       = 2'b00;
-    assign rlast       = rvalid;
-    assign periph_rd_en = arvalid && arready;
+    assign rresp       = rd_burst ? 2'b10 : 2'b00;   // SLVERR for a rejected burst
+    assign rlast       = rvalid && rd_last;
+    assign periph_rd_en = arvalid && arready && (arlen == 8'd0);   // no register read side effect for a rejected burst
 
     // Address mux — write address during write, read address during read
     assign periph_addr = (wr_state == WR_DATA) ? wr_addr :

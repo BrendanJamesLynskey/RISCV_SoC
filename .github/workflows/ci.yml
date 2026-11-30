@@ -1,0 +1,50 @@
+# CI: build the whole SoC against its sibling repos and run every testbench under Icarus
+# Verilog.  The BRV32P core is pinned to a commit (CORE_REV); the other siblings use
+# their default branch.  Any AXI protocol violation reported by
+# tb/common/axi_protocol_checker.sv fails the run.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CORE_REV: 6bd9eb85e3ab83fe8fce47c75aea97466296cd1c   # RISCV_RV32IMC_5stage, the revision filelist_full.txt was checked against
+
+jobs:
+  soc-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: RISCV_SoC
+      - uses: actions/checkout@v4
+        with:
+          repository: BrendanJamesLynskey/RISCV_RV32IMC_5stage
+          ref: ${{ env.CORE_REV }}
+          path: RISCV_RV32IMC_5stage
+      - uses: actions/checkout@v4
+        with:
+          repository: BrendanJamesLynskey/AXI4_Crossbar
+          path: AXI4_Crossbar
+      - uses: actions/checkout@v4
+        with:
+          repository: BrendanJamesLynskey/MMU
+          path: MMU
+      - uses: actions/checkout@v4
+        with:
+          repository: BrendanJamesLynskey/RISCV_DMA
+          path: RISCV_DMA
+      - uses: actions/checkout@v4
+        with:
+          repository: BrendanJamesLynskey/RISCV_IOMMU
+          path: RISCV_IOMMU
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Unit testbenches
+        working-directory: RISCV_SoC
+        run: bash scripts/run_all_sv.sh
+      - name: System testbenches and audit tests
+        working-directory: RISCV_SoC
+        run: bash scripts/run_system_tests.sh

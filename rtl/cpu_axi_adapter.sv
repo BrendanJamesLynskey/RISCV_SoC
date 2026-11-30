@@ -116,7 +116,7 @@ module cpu_axi_adapter
 );
 
     // ---- Main FSM ----
-    typedef enum logic [2:0] {
+    typedef enum logic [3:0] {
         ST_IDLE,
         ST_XLATE_RD,
         ST_XLATE_WR,
@@ -124,7 +124,10 @@ module cpu_axi_adapter
         ST_PASS_RDATA,
         ST_ISSUE_AW,
         ST_PASS_WDATA,
-        ST_PASS_BRESP
+        ST_PASS_BRESP,
+        ST_ERR_RD,       // translation fault on a read: DECERR on every beat
+        ST_ERR_WDATA,    // translation fault on a write: swallow the W beats
+        ST_ERR_B         // ... then DECERR on B
     } state_t;
 
     state_t state;
@@ -136,6 +139,7 @@ module cpu_axi_adapter
     logic [7:0]        len_r;
     logic [2:0]        size_r;
     logic [1:0]        burst_r;
+    logic [7:0]        err_cnt;           // beat counter for the error read response
 
     // ---- Sequential logic ----
     always_ff @(posedge clk) begin
@@ -147,6 +151,7 @@ module cpu_axi_adapter
             len_r   <= '0;
             size_r  <= '0;
             burst_r <= '0;
+            err_cnt <= '0;
         end else begin
             case (state)
                 ST_IDLE: begin
@@ -171,8 +176,9 @@ module cpu_axi_adapter
                 ST_XLATE_RD: begin
                     if (trans_resp_valid) begin
                         if (trans_fault) begin
-                            // Fault — return error response, skip transaction
-                            state <= ST_IDLE;
+                            // Fault: do not issue the transaction; answer the CPU with DECERR
+                            err_cnt <= '0;
+                            state   <= ST_ERR_RD;
                         end else begin
                             paddr_r <= trans_paddr;
                             state   <= ST_ISSUE_AR;
@@ -183,7 +189,7 @@ module cpu_axi_adapter
                 ST_XLATE_WR: begin
                     if (trans_resp_valid) begin
                         if (trans_fault) begin
-                            state <= ST_IDLE;
+                            state <= ST_ERR_WDATA;
                         end else begin
                             paddr_r <= trans_paddr;
                             state   <= ST_ISSUE_AW;
@@ -213,6 +219,24 @@ module cpu_axi_adapter
 
                 ST_PASS_BRESP: begin
                     if (xbar_bvalid && cpu_bready)
+                        state <= ST_IDLE;
+                end
+
+                ST_ERR_RD: begin
+                    if (cpu_rready) begin
+                        err_cnt <= err_cnt + 8'd1;
+                        if (err_cnt == len_r)
+                            state <= ST_IDLE;
+                    end
+                end
+
+                ST_ERR_WDATA: begin
+                    if (cpu_wvalid && cpu_wlast)
+                        state <= ST_ERR_B;
+                end
+
+                ST_ERR_B: begin
+                    if (cpu_bready)
                         state <= ST_IDLE;
                 end
 
@@ -297,6 +321,19 @@ module cpu_axi_adapter
             ptw_rid    = '0;
             ptw_rresp  = '0;
             ptw_rlast  = 1'b0;
+        end else if (state == ST_ERR_RD) begin
+            // Translation fault: error response with no data, RLAST on the last beat
+            cpu_rvalid  = 1'b1;
+            cpu_rdata   = '0;
+            cpu_rid     = id_r;
+            cpu_rresp   = 2'b11;                 // DECERR
+            cpu_rlast   = (err_cnt == len_r);
+            ptw_rvalid  = 1'b0;
+            ptw_rdata   = '0;
+            ptw_rid     = '0;
+            ptw_rresp   = '0;
+            ptw_rlast   = 1'b0;
+            xbar_rready = 1'b0;
         end else begin
             cpu_rvalid  = 1'b0;
             cpu_rdata   = '0;
@@ -325,12 +362,12 @@ module cpu_axi_adapter
     assign xbar_wdata  = cpu_wdata;
     assign xbar_wstrb  = cpu_wstrb;
     assign xbar_wlast  = cpu_wlast;
-    assign cpu_wready  = (state == ST_PASS_WDATA) && xbar_wready;
+    assign cpu_wready  = ((state == ST_PASS_WDATA) && xbar_wready) || (state == ST_ERR_WDATA);
 
     // ---- Crossbar B channel (passthrough to CPU) ----
-    assign cpu_bvalid  = (state == ST_PASS_BRESP) && xbar_bvalid;
+    assign cpu_bvalid  = ((state == ST_PASS_BRESP) && xbar_bvalid) || (state == ST_ERR_B);
     assign cpu_bid     = id_r;
-    assign cpu_bresp   = xbar_bresp;
+    assign cpu_bresp   = (state == ST_ERR_B) ? 2'b11 : xbar_bresp;   // DECERR after a translation fault
     assign xbar_bready = (state == ST_PASS_BRESP) && cpu_bready;
 
 endmodule
