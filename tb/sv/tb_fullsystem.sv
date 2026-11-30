@@ -163,6 +163,15 @@ module tb_fullsystem;
             fail_count = fail_count + 1;
         end
 
+        // ---- AXI protocol checkers ----
+        begin
+            int tot;
+            tot = gen_chk[0].u_chk.errors + gen_chk[1].u_chk.errors + gen_chk[2].u_chk.errors;
+            gen_chk[0].u_chk.report(); gen_chk[1].u_chk.report(); gen_chk[2].u_chk.report();
+            if (tot == 0) begin $display("[PASS] AXI protocol checker: 0 violations on the 3 crossbar master ports"); pass_count++; end
+            else begin $display("[FAIL] AXI protocol checker: %0d violations on the crossbar master ports", tot); fail_count++; end
+        end
+
         // ---- Summary ----
         $display("");
         $display("=== Results: %0d passed, %0d failed ===", pass_count, fail_count);
@@ -173,6 +182,24 @@ module tb_fullsystem;
 
         $stop;
     end
+
+    // ---- AXI protocol checkers on the three crossbar master ports (tb/common/axi_protocol_checker.sv) ----
+    genvar gk;
+    generate
+        for (gk = 0; gk < 3; gk = gk + 1) begin : gen_chk
+            axi_protocol_checker #(.AW_PW(4+32+8+3+2), .W_PW(32+4+1), .B_PW(4+2), .AR_PW(4+32+8+3+2), .R_PW(4+32+2+1), .NAME("xbar_master"), .IDX(gk)) u_chk (
+                .clk(clk), .rst(!ext_rst_n || dut.srst),
+                .awvalid(dut.m_awvalid[gk]), .awready(dut.m_awready[gk]),
+                .awpayload({dut.m_awid[gk*4 +: 4], dut.m_awaddr[gk*32 +: 32], dut.m_awlen[gk*8 +: 8], dut.m_awsize[gk*3 +: 3], dut.m_awburst[gk*2 +: 2]}), .awlen(dut.m_awlen[gk*8 +: 8]),
+                .wvalid(dut.m_wvalid[gk]), .wready(dut.m_wready[gk]),
+                .wpayload({dut.m_wdata[gk*32 +: 32], dut.m_wstrb[gk*4 +: 4], dut.m_wlast[gk]}), .wlast(dut.m_wlast[gk]),
+                .bvalid(dut.m_bvalid[gk]), .bready(dut.m_bready[gk]), .bpayload({dut.m_bid[gk*4 +: 4], dut.m_bresp[gk*2 +: 2]}),
+                .arvalid(dut.m_arvalid[gk]), .arready(dut.m_arready[gk]),
+                .arpayload({dut.m_arid[gk*4 +: 4], dut.m_araddr[gk*32 +: 32], dut.m_arlen[gk*8 +: 8], dut.m_arsize[gk*3 +: 3], dut.m_arburst[gk*2 +: 2]}), .arlen(dut.m_arlen[gk*8 +: 8]),
+                .rvalid(dut.m_rvalid[gk]), .rready(dut.m_rready[gk]),
+                .rpayload({dut.m_rid[gk*4 +: 4], dut.m_rdata[gk*32 +: 32], dut.m_rresp[gk*2 +: 2], dut.m_rlast[gk]}), .rlast(dut.m_rlast[gk]));
+        end
+    endgenerate
 
     // Timeout
     initial begin

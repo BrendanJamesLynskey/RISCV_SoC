@@ -28,7 +28,7 @@ run_tb() {
 
     if iverilog -g2012 -Wall -o "$vvp_file" "${files[@]}" 2>&1; then
         local output
-        output=$(vvp "$vvp_file" 2>&1)
+        output=$(echo finish | timeout 300 vvp "$vvp_file" 2>&1)
         echo "$output"
 
         local p=$(echo "$output" | grep -c "\[PASS\]" || true)

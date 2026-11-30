@@ -110,6 +110,7 @@ RISCV_SoC/
 ├── scripts/
 │   ├── run_all_sv.sh           # Run all SV testbenches
 │   ├── run_all_cocotb.sh       # Run all CocoTB tests
+│   ├── run_system_tests.sh     # System testbenches (sibling repos) + audit tests
 │   └── run_all.sh              # Run everything
 ├── firmware/
 │   ├── gen_fulltest.py         # Full-system firmware generator
@@ -142,6 +143,13 @@ RISCV_SoC/
 ./scripts/run_all_sv.sh
 ```
 
+### Run the system testbenches (needs the sibling clones next to this repo)
+
+```bash
+./scripts/run_system_tests.sh            # all, plus the audit tests
+./scripts/run_system_tests.sh tb_fullsystem
+```
+
 ### Run a Single Module
 
 ```bash
@@ -172,11 +180,30 @@ python3 firmware/gen_fulltest.py   # Generates firmware/fulltest.hex (29 instruc
 
 ```bash
 iverilog -g2012 -Wall \
-    -I ~/Claude_sandbox/RISCV_RV32IMC_5stage/rtl/pkg \
-    -I ~/Claude_sandbox/RISCV_RV32IMC_5stage/rtl/core \
+    -I ../RISCV_RV32IMC_5stage/rtl/pkg \
+    -I ../RISCV_RV32IMC_5stage/rtl/core \
     -c filelist_full.txt -o sim_fullsystem
 echo "finish" | vvp sim_fullsystem
 ```
+
+## AXI protocol audit fixes (30 Nov 2026)
+
+An audit found AXI protocol bugs in the glue modules, and that the SoC did not build against the current BRV32P core. Fixed, with tests in [`tb/audit/tb_audit_axi_glue.sv`](tb/audit/tb_audit_axi_glue.sv):
+
+| Finding | Fix | Test |
+|---------|-----|------|
+| `axi_periph_bridge` truncated bursts (RLAST = RVALID, write ended on the first W beat). | Peripheral registers are single-beat: a burst (`AxLEN != 0`) is accepted whole and answered with SLVERR on every beat (RLAST on the last, one SLVERR on B); no register read or write happens, so a burst cannot pop a FIFO. | `periph_bridge_burst_read_arlen3`, `periph_bridge_burst_write_awlen3`, `periph_bridge_burst_slverr_no_register_access` |
+| `axi_sram` ignored AWLEN on writes (ended on WLAST alone). | The burst ends on the AWLEN-th beat; a WLAST that is early or missing is flagged and B returns SLVERR. | `sram_wlast_checked_against_awlen`, `sram_burst_write_okay`, `sram_wlast_mismatch_slverr_after_awlen_beats`, `sram_burst_read_4_beats` |
+| `cpu_axi_adapter` never answered a translation fault: the CPU waited for ever. | A faulting read returns `AxLEN+1` DECERR beats with RLAST; a faulting write swallows its W beats and returns DECERR on B. Nothing is sent to the crossbar. | `adapter_fault_returns_r_response`, `adapter_fault_burst_read_4_decerr_beats`, `adapter_fault_write_decerr_b` |
+| The SoC did not build against the current BRV32P core (`filelist_full.txt` stale; `cpu_subsystem.sv` used the old `icache` `addr` port). | `filelist_full.txt` lists the current core files; `cpu_subsystem.sv` connects `addr_next`, `invalidate` (FENCE.I), `dmem_hold` and the D-cache `hold`. `tb_fullsystem` runs end to end against the current core (7 of 7 firmware checks). | `scripts/run_system_tests.sh` |
+
+**Access-fault trap: not possible with this core.** The BRV32P `imem`/`dmem` interface has no bus-error input, and the caches in `cpu_subsystem.sv` ignore `rresp`/`bresp`. The adapter now completes the transaction with DECERR, but the CPU sees zero read data (a fetch of 0 is an illegal instruction, so a faulting fetch traps, a faulting load or store does not). Taking a load/store access fault needs an error input on the core and the caches; that is a core change and not made here.
+
+**Sub-IP fixes are picked up from the sibling repos.** The SoC does not vendor copies: `filelist_full.txt` and the scripts use `../AXI4_Crossbar`, `../RISCV_IOMMU`, `../RISCV_DMA`, `../MMU` and `../RISCV_RV32IMC_5stage`. The crossbar (grant held until the handshake, WLAST checked against AWLEN) and IOMMU (R/B hold, bursts) fixes therefore apply as soon as those clones are updated. CI pins the core to commit `6bd9eb8` and uses the other repos' default branches.
+
+The reusable AXI protocol checker [`tb/common/axi_protocol_checker.sv`](tb/common/axi_protocol_checker.sv) watches `axi_sram`, `axi_periph_bridge` and the three crossbar master ports (CPU I-port, CPU D-port, DMA) in `tb_fullsystem`; a violation prints `[AXI-CHK]` and fails the run. CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). `scripts/run_all_sv.sh` now ends each simulation with `echo finish` (the testbenches stop with `$stop`), and `tb_axi_sram`'s master now holds VALID until READY: it timed out before.
+
+Test counts: before, `run_all_sv.sh` 13 passed and `tb_axi_sram` timed out, the full-system testbench did not build, the audit tests failed; after, `run_all_sv.sh` 19 passed, `scripts/run_system_tests.sh` 47 passed (35 system + 12 audit, plus the checker verdict in `tb_fullsystem`), 0 failed.
 
 ## Integration Strategy
 

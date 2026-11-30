@@ -20,15 +20,26 @@ rtl/periph_subsystem.sv
 rtl/riscv_soc_top.sv
 
 # CPU core (BRV32P RV32IMC)
+../RISCV_RV32IMC_5stage/rtl/core/agu.v
 ../RISCV_RV32IMC_5stage/rtl/core/alu.v
-../RISCV_RV32IMC_5stage/rtl/core/compressed_decoder.v
 ../RISCV_RV32IMC_5stage/rtl/core/branch_predictor.v
+../RISCV_RV32IMC_5stage/rtl/core/brv32p_core.v
+../RISCV_RV32IMC_5stage/rtl/core/compressed_decoder.v
 ../RISCV_RV32IMC_5stage/rtl/core/csr.v
 ../RISCV_RV32IMC_5stage/rtl/core/decoder.v
-../RISCV_RV32IMC_5stage/rtl/core/brv32p_core.v
+../RISCV_RV32IMC_5stage/rtl/core/dsp_unit.v
+../RISCV_RV32IMC_5stage/rtl/core/gf_unit.v
 ../RISCV_RV32IMC_5stage/rtl/core/hazard_unit.v
-../RISCV_RV32IMC_5stage/rtl/core/regfile.v
+../RISCV_RV32IMC_5stage/rtl/core/loop_unit.v
+../RISCV_RV32IMC_5stage/rtl/core/mq_unit.v
 ../RISCV_RV32IMC_5stage/rtl/core/muldiv.v
+../RISCV_RV32IMC_5stage/rtl/core/perf_events.v
+../RISCV_RV32IMC_5stage/rtl/core/regfile.v
+../RISCV_RV32IMC_5stage/rtl/core/zk_unit.v
+../RISCV_RV32IMC_5stage/rtl/periph/zkr_entropy.v
+../RISCV_RV32IMC_5stage/rtl/periph/zkr_noise_model.v
+../RISCV_RV32IMC_5stage/rtl/periph/zkr_health.v
+../RISCV_RV32IMC_5stage/rtl/periph/zkr_ro_source.v
 ../RISCV_RV32IMC_5stage/rtl/cache/dcache.v
 ../RISCV_RV32IMC_5stage/rtl/cache/icache.v
 ../RISCV_RV32IMC_5stage/rtl/periph/gpio.v
@@ -70,4 +81,5 @@ rtl/riscv_soc_top.sv
 ../RISCV_IOMMU/rtl/iommu_axi_wrapper.sv
 
 # Testbench
+tb/common/axi_protocol_checker.sv
 tb/sv/tb_fullsystem.sv

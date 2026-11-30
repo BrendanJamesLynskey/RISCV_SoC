@@ -110,6 +110,8 @@ module cpu_subsystem
 
     wire [31:0] core_dmem_addr, core_dmem_wdata, core_dmem_rdata;
     wire        core_dmem_rd, core_dmem_wr, core_dmem_ready;
+    wire        core_dmem_hold;          // MEM held by something other than the D-cache
+    wire        core_icache_invalidate;  // FENCE.I
     wire [1:0]  core_dmem_width;
     wire        core_dmem_sign_ext;
 
@@ -150,6 +152,8 @@ module cpu_subsystem
         .dmem_wdata    (core_dmem_wdata),
         .dmem_rdata    (core_dmem_rdata),
         .dmem_ready    (core_dmem_ready),
+        .dmem_hold     (core_dmem_hold),
+        .icache_invalidate (core_icache_invalidate),
         .ext_irq       (meip),
         .timer_irq     (timer_irq)
     );
@@ -160,8 +164,9 @@ module cpu_subsystem
     icache u_icache (
         .clk       (clk),
         .rst_n     (rst_n),
-        .addr      (core_imem_addr),
+        .addr_next (core_imem_addr),
         .rd_en     (core_imem_rd),
+        .invalidate(core_icache_invalidate),
         .rdata     (core_imem_rdata),
         .ready     (core_imem_ready),
         .mem_addr  (ic_mem_addr),
@@ -184,6 +189,7 @@ module cpu_subsystem
         .wdata      (core_dmem_wdata),
         .rdata      (core_dmem_rdata),
         .ready      (core_dmem_ready),
+        .hold       (core_dmem_hold),
         .mem_addr   (dc_mem_addr),
         .mem_rd     (dc_mem_rd),
         .mem_wr     (dc_mem_wr),
